@@ -1,0 +1,47 @@
+/* Jetons de design repris des maquettes D02 (pages 8 à 10). */
+:root {
+  /* Couleurs de base */
+  --c-bg: #f0f1f3;
+  --c-surface: #ffffff;
+  --c-surface-muted: #f6f7f8;
+  --c-ink: #16181d;
+  --c-ink-soft: #2b2e36;
+  --c-muted: #5b6170;
+  --c-subtle: #8a8f99;
+  --c-border: #e3e5e9;
+  --c-border-strong: #c9ccd3;
+  --c-sidebar: #16181d;
+  --c-sidebar-ink: #d9dbe0;
+
+  /* Accent */
+  --c-accent: #ffd23f;
+  --c-accent-hover: #ffc915;
+  --c-accent-soft: #fff6d6;
+  --c-accent-ink: #16181d;
+
+  /* Statuts */
+  --c-present: #1a7a3c;
+  --c-present-bg: #e6f3ea;
+  --c-late: #a85a00;
+  --c-late-bg: #fbefdf;
+  --c-absent: #b3261e;
+  --c-absent-bg: #f9e5e3;
+  --c-excused: #7c818c;
+  --c-excused-bg: #eceef1;
+
+  /* Typographie */
+  --font-sans: 'Atkinson Hyperlegible Next', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Atkinson Hyperlegible Mono', ui-monospace, 'Cascadia Mono', monospace;
+
+  /* Rayons et ombres */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 16px;
+  --shadow-card: 0 1px 2px rgb(22 24 29 / 6%), 0 4px 16px rgb(22 24 29 / 5%);
+  --shadow-raised: 0 6px 24px rgb(22 24 29 / 12%);
+
+  /* Mise en page */
+  --sidebar-width: 260px;
+  --tabbar-height: 72px;
+  --focus-ring: 0 0 0 3px rgb(255 210 63 / 70%);
+}

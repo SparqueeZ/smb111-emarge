@@ -1,0 +1,43 @@
+# Aperçu local : SPA + API. La base PostgreSQL est externe (connexion dans server/.env).
+#
+#   docker compose up --build                                   → http://localhost:8080
+#   docker compose run --rm migrate node src/db/seed/index.ts   → (ré)initialise la démo, EFFACE les données
+#
+# Base sur la machine hôte : dans server/.env, PGHOST=host.docker.internal (et non localhost).
+services:
+  # Migrations de schéma, avant l'API (équivalent du Job Kubernetes).
+  migrate:
+    build: ./server
+    env_file: ./server/.env
+    command: ["node", "src/db/migrate.ts"]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  api:
+    build: ./server
+    env_file: ./server/.env
+    environment:
+      POD_NAME: emarge-api-local
+    ports:
+      - "8000:8000"
+      # Port de gestion (sondes, métriques) : publié ici pour l'aperçu, jamais exposé par Traefik.
+      - "8081:8081"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8081/readyz"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
+  web:
+    build: ./client
+    environment:
+      API_UPSTREAM: http://api:8000
+    ports:
+      - "8080:8080"
+    depends_on:
+      - api
