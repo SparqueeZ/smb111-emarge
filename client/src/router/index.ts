@@ -27,6 +27,12 @@ const router = createRouter({
       component: () => import('@/views/auth/LoginView.vue'),
       meta: { public: true, title: 'Connexion' },
     },
+    {
+      // Retour de Keycloak (mode oidc) : adresse couverte par https://emarge.asgard.internal/*.
+      path: '/connexion/retour',
+      component: () => import('@/views/auth/CallbackView.vue'),
+      meta: { public: true, title: 'Connexion' },
+    },
 
     // --- Apprenant ---
     {

@@ -6,11 +6,24 @@ server {
 
     # Hôte unique : /api vers l'API, / vers la SPA (décision D6, pas de CORS).
     # En Kubernetes, Traefik route /api directement ; ce bloc sert à l'aperçu local.
+    # Résolution DNS à l'exécution (résolveur Docker) : nginx ne plante plus au démarrage
+    # si l'API n'est pas encore joignable. API_UPSTREAM ne doit pas contenir de chemin.
     location /api/ {
-        proxy_pass ${API_UPSTREAM};
+        resolver 127.0.0.11 valid=10s ipv6=off;
+        set $api_upstream ${API_UPSTREAM};
+        proxy_pass $api_upstream;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
+        # Derrière Cloudflare/Traefik, $scheme vaut toujours http : on relaie le schéma d'origine.
+        proxy_set_header X-Forwarded-Proto $http_x_forwarded_proto;
+    }
+
+    # Configuration de la SPA, produite au démarrage à partir de l'environnement du conteneur
+    # (envsubst) : la même image sert en local (dev) et dans le cluster (oidc). Jamais en cache.
+    location = /config.js {
+        default_type application/javascript;
+        add_header Cache-Control "no-store";
+        return 200 'window.__EMARGE_CONFIG__ = { authMode: "${AUTH_MODE}", oidcIssuer: "${OIDC_ISSUER}", oidcClientId: "${OIDC_CLIENT_ID}" };';
     }
 
     # Fichiers fingerprintés par Vite : cache long.
