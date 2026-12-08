@@ -1,7 +1,7 @@
 import { createRemoteJWKSet, jwtVerify, SignJWT, type JWTPayload } from 'jose';
 import { config } from '../config.ts';
 import { pool } from '../db/pool.ts';
-import { GROUP_TO_ROLE, ROLE_TO_GROUP, primaryRole, type AuthUser, type Role } from '../types/auth.ts';
+import { ROLE_TO_GROUP, primaryRole, rolesFromGroups, type AuthUser, type Role } from '../types/auth.ts';
 
 const DEV_ISSUER = 'emarge-dev';
 
@@ -39,10 +39,7 @@ export async function verifyAccessToken(token: string): Promise<TokenClaims> {
 }
 
 export function rolesFromClaims(claims: TokenClaims): Role[] {
-  const roles = (claims.groups ?? [])
-    .map((g) => GROUP_TO_ROLE[g.replace(/^\//, '')])
-    .filter((r): r is Role => r !== undefined);
-  return [...new Set(roles)];
+  return rolesFromGroups(claims.groups);
 }
 
 // Cache par réplica, sans état partagé : évite une écriture en base à chaque requête.

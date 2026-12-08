@@ -13,6 +13,16 @@ export const ROLE_TO_GROUP: Record<Role, string> = {
   gestionnaire: 'emarge-gestionnaires',
 };
 
+// Rôles Émarge portés par le claim `groups` ; les autres groupes du realm (k8s-*…) sont ignorés.
+// Un `/` initial est toléré si le mapper envoie le chemin complet.
+export function rolesFromGroups(groups: unknown): Role[] {
+  if (!Array.isArray(groups)) return [];
+  const roles = groups
+    .map((g) => (typeof g === 'string' ? GROUP_TO_ROLE[g.replace(/^\//, '')] : undefined))
+    .filter((r): r is Role => r !== undefined);
+  return [...new Set(roles)];
+}
+
 export interface AuthUser {
   // Identifiant interne (table utilisateur).
   id: string;
