@@ -5,6 +5,7 @@ import { conflict, forbidden } from '../errors.ts';
 import type { AuthUser } from '../types/auth.ts';
 import { formatDate, formatLongDate, formatTime, STATUT_LABEL } from '../utils/format.ts';
 import { sheetFingerprint } from './fingerprint.ts';
+import { drawSignature } from './pdf-signature.ts';
 import { findSeance, type StatutEmargement } from './seances.service.ts';
 
 interface SheetLine {
@@ -136,7 +137,7 @@ export async function feuillePdf(user: AuthUser, seanceId: string, exportedBy: s
     doc.font('Helvetica').text(` ${l.prenom}`);
     doc.font('Helvetica-Bold').text(STATUT_LABEL[l.statut], cols.statut, textY);
     if (l.horodatage) doc.text(formatTime(l.horodatage), cols.heure, textY, { width: 40, align: 'right' });
-    if (l.signature) doc.image(l.signature, cols.sig, y + 3, { fit: [110, rowH - 6] });
+    if (l.signature) drawSignature(doc, l.signature, cols.sig, y + 3, [110, rowH - 6], MUTED);
     doc.moveTo(left, y + rowH).lineTo(right, y + rowH).lineWidth(0.5).stroke(RULE);
     y += rowH;
   });
@@ -171,7 +172,7 @@ export async function feuillePdf(user: AuthUser, seanceId: string, exportedBy: s
 
   const sigX = left + width * 0.58;
   doc.font('Helvetica').fontSize(9).fillColor(MUTED).text('Signature de clôture', sigX, footY + 14);
-  if (formateur?.signature) doc.image(formateur.signature, sigX, footY + 30, { fit: [width * 0.4, 50] });
+  if (formateur?.signature) drawSignature(doc, formateur.signature, sigX, footY + 30, [width * 0.4, 50], MUTED);
   doc.moveTo(sigX, footY + 88).lineTo(right, footY + 88).lineWidth(0.8).stroke(INK);
   if (seance.close_le) {
     doc
