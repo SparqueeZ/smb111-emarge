@@ -1,7 +1,6 @@
 // Seed et remise à zéro des données de démonstration (US20).
 // Les dates sont calculées par rapport au jour courant : la démo est toujours « à jour ».
 // CLI : npm run db:seed (efface toutes les données !).
-import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
 import { config } from '../../config.ts';
 import { logger } from '../../logger.ts';
@@ -12,6 +11,7 @@ import { migrate } from '../migrate.ts';
 import { pool, sqlLocalInstant, withTransaction } from '../pool.ts';
 import { FORMATEURS, FORMATION, GESTIONNAIRES, GROUPE_A, GROUPE_B, MODULES, SORTI_A, type SeedUser } from './data.ts';
 import { fakeSignaturePng, mulberry32 } from './signature.ts';
+import { seedSub } from './sub.ts';
 
 const MATIN = { debut: 9 * 60, fin: 12 * 60 + 30 };
 const APREM = { debut: 14 * 60, fin: 17 * 60 + 30 };
@@ -52,7 +52,7 @@ async function insertUsers(tx: pg.PoolClient, users: SeedUser[], profil: string)
     const { rows } = await tx.query<{ id: string }>(
       `INSERT INTO utilisateur (sub_keycloak, identifiant, prenom, nom, email, profil)
        VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-      [u.jamaisConnecte ? null : randomUUID(), u.identifiant, u.prenom, u.nom, `${u.identifiant}@smb111.internal`, profil],
+      [seedSub(u, config.auth.mode), u.identifiant, u.prenom, u.nom, `${u.identifiant}@smb111.internal`, profil],
     );
     ids.set(u.identifiant, rows[0]!.id);
   }

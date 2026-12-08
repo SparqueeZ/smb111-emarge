@@ -1,6 +1,6 @@
 {
   "name": "emarge-server",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Back-end de l'application d'ermagement faite pour le projet SMB111.",
   "type": "module",
   "main": "src/index.ts",
