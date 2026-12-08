@@ -1,0 +1,221 @@
+# Contrôle du code et publication des images Émarge sur GitHub Container Registry (écart E2).
+#
+# - Demande de fusion vers main : tests, lint, build et essai des deux images. Rien n'est publié.
+# - Push sur main : idem, puis publication avec l'étiquette sha-<commit>.
+# - Tag vX.Y.Z : idem, publication avec les étiquettes X.Y.Z et sha-<commit>. Le tag doit
+#   correspondre à la version des deux package.json.
+# Jamais d'étiquette latest : le déploiement désigne toujours une version précise.
+#
+# Images : ghcr.io/<propriétaire>/smb111-emarge/api et .../web. Le dépôt étant public, les
+# images le sont aussi (visibilité héritée du dépôt lié par le label org.opencontainers.image.source).
+#
+# Actions tierces épinglées par empreinte de commit (version en commentaire) : une étiquette
+# déplacée en amont ne change pas ce qui s'exécute ici.
+
+name: images
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: 24.23.0
+
+jobs:
+  code:
+    name: Tests et lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            server/package-lock.json
+            client/package-lock.json
+
+      - name: API — dépendances
+        working-directory: server
+        run: npm ci
+
+      - name: API — types
+        working-directory: server
+        run: npm run typecheck
+
+      - name: API — tests
+        working-directory: server
+        run: npm test
+
+      - name: SPA — dépendances
+        working-directory: client
+        run: npm ci
+
+      - name: SPA — lint (sans correction automatique)
+        working-directory: client
+        run: |
+          npx oxlint .
+          npx eslint .
+          npx prettier --check src/
+
+      - name: SPA — types et build
+        working-directory: client
+        run: npm run build
+
+      - name: Version du tag = version des package.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          api=$(node -p "require('./server/package.json').version")
+          web=$(node -p "require('./client/package.json').version")
+          echo "tag ${TAG#v}, api $api, web $web"
+          test "${TAG#v}" = "$api" && test "${TAG#v}" = "$web"
+
+  images:
+    name: Image ${{ matrix.image }}
+    needs: code
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write # publication sur ghcr.io
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: api
+            context: server
+          - image: web
+            context: client
+    services:
+      # Base jetable pour l'essai de l'image API (migrations, sonde readyz).
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: emarge
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Nom de l'image (ghcr.io exige des minuscules)
+        id: name
+        env:
+          REPO: ${{ github.repository }}
+          IMAGE: ${{ matrix.image }}
+        run: echo "image=ghcr.io/${REPO,,}/${IMAGE}" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Étiquettes
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ${{ steps.name.outputs.image }}
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}}
+            type=sha,format=short,prefix=sha-
+          labels: |
+            org.opencontainers.image.title=emarge-${{ matrix.image }}
+
+      - name: Build pour l'essai
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/amd64
+          load: true
+          tags: emarge-${{ matrix.image }}:ci
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,scope=${{ matrix.image }},mode=max
+
+      # Essai dans des conditions proches du cluster : lecture seule, uid imposé, sans capacités.
+      - name: Essai de l'image API
+        if: matrix.image == 'api'
+        run: |
+          set -eu
+          run="docker run --network host --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --user 1000:1000
+            -e PGHOST=127.0.0.1 -e PGUSER=postgres -e PGPASSWORD=ci -e PGDATABASE=emarge
+            -e AUTH_MODE=oidc -e OIDC_ISSUER=https://auth.example.invalid/realms/ci
+            -e QR_HMAC_KEY=$(head -c 32 /dev/urandom | base64)"
+          $run --rm emarge-api:ci node src/db/migrate.ts
+          $run -d --name api emarge-api:ci
+          for i in $(seq 30); do curl -sf http://127.0.0.1:8081/readyz && break; sleep 1; done
+          echo
+          curl -sf http://127.0.0.1:8081/healthz
+          echo
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/me)" = 401
+          curl -sf http://127.0.0.1:8081/metrics | grep -q '^# HELP'
+          docker rm -f api
+
+      - name: Essai de l'image web
+        if: matrix.image == 'web'
+        run: |
+          set -eu
+          docker run -d --name web -p 8080:8080 --read-only --tmpfs /tmp \
+            --tmpfs /etc/nginx/conf.d:uid=101,gid=101 --cap-drop ALL --security-opt no-new-privileges \
+            --user 101:101 -e OIDC_ISSUER=https://auth.example.invalid/realms/ci emarge-web:ci
+          for i in $(seq 30); do curl -sf http://127.0.0.1:8080/config.js && break; sleep 1; done
+          echo
+          docker exec web nginx -t
+          curl -sf http://127.0.0.1:8080/config.js | grep -q 'oidcIssuer: "https://auth.example.invalid/realms/ci"'
+          curl -sf http://127.0.0.1:8080/connexion/retour | grep -q '<script src="/config.js"></script>'
+          docker rm -f web
+
+      - name: Connexion à ghcr.io
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Même contexte et même cache que l'essai : les couches sont reprises, pas reconstruites.
+      - name: Publication
+        id: push
+        if: github.event_name != 'pull_request'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          provenance: mode=max
+          sbom: true
+
+      - name: Récapitulatif
+        if: github.event_name != 'pull_request'
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          {
+            echo "### Image ${{ matrix.image }}"
+            echo
+            echo "Empreinte : \`${DIGEST}\`"
+            echo
+            echo "${TAGS}" | sed 's/^/- `/; s/$/`/'
+          } >> "$GITHUB_STEP_SUMMARY"
