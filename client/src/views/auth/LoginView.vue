@@ -6,16 +6,42 @@ import { authApi } from '@/api'
 import type { DevAccount, Role } from '@/api/types'
 import AppLogo from '@/components/ui/AppLogo.vue'
 import { errorMessage, useAsync } from '@/composables/useAsync'
+import { hasSessionHint } from '@/auth/oidc'
+import { configError } from '@/config'
 import { useAuthStore } from '@/stores/auth'
 
-// Connexion simulée tant que Keycloak n'est pas disponible (AUTH_MODE=dev côté API).
-// Elle produit un jeton au format Keycloak : le reste de l'application ne fait pas la différence.
+// Mode oidc : un bouton vers Keycloak, après la mention d'information (D08).
+// Mode dev (AUTH_MODE=dev côté API) : connexion simulée, qui produit un jeton au format Keycloak ;
+// le reste de l'application ne fait pas la différence.
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
+const redirectQuery = computed(() =>
+  typeof route.query.redirect === 'string' ? route.query.redirect : undefined,
+)
 
 const accounts = useAsync(authApi.devAccounts)
-onMounted(() => accounts.run())
+onMounted(() => {
+  if (configError) return
+  if (auth.mode === 'dev') {
+    accounts.run()
+    return
+  }
+  // Session déjà ouverte dans cet onglet (page rechargée, jeton expiré) : la session SSO de
+  // Keycloak reconnecte sans mot de passe, inutile d'attendre un clic.
+  if (hasSessionHint()) void oidcLogin()
+})
+
+async function oidcLogin() {
+  pending.value = 'oidc'
+  loginError.value = null
+  try {
+    await auth.startLogin(redirectQuery.value)
+  } catch (err) {
+    loginError.value = errorMessage(err)
+    pending.value = null
+  }
+}
 
 const groups: { profil: Role; title: string }[] = [
   { profil: 'gestionnaire', title: 'Gestion' },
@@ -39,8 +65,10 @@ async function login(identifiant: string) {
   loginError.value = null
   try {
     await auth.loginDev(identifiant)
-    const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : null
-    await router.replace(redirect?.startsWith('/') ? redirect : auth.home)
+    const redirect = redirectQuery.value
+    await router.replace(
+      redirect?.startsWith('/') && !redirect.startsWith('//') ? redirect : auth.home,
+    )
   } catch (err) {
     loginError.value = errorMessage(err)
   } finally {
@@ -54,17 +82,28 @@ async function login(identifiant: string) {
     <header class="login-head">
       <AppLogo />
       <h1>Connexion</h1>
-      <p class="muted">
-        Mode démonstration : l'authentification Keycloak n'est pas encore branchée. Choisissez un
-        compte pour entrer dans l'espace correspondant.
+      <p v-if="auth.mode === 'oidc'" class="muted">
+        Connectez-vous avec le compte que vous a remis le centre de formation.
+      </p>
+      <p v-else class="muted">
+        Mode démonstration : connexion simulée, sans Keycloak. Choisissez un compte pour entrer dans
+        l'espace correspondant.
       </p>
     </header>
 
+    <p v-if="configError" class="notice notice-error">{{ configError }}</p>
     <p v-if="accounts.error.value" class="notice notice-error">{{ accounts.error.value }}</p>
     <p v-if="loginError" class="notice notice-error">{{ loginError }}</p>
     <p v-if="accounts.loading.value" class="muted">Chargement des comptes…</p>
 
-    <section v-for="g in groups" :key="g.profil" class="group">
+    <div v-if="auth.mode === 'oidc' && !configError" class="oidc">
+      <button type="button" class="btn btn-primary" :disabled="pending !== null" @click="oidcLogin">
+        <LogIn aria-hidden="true" />
+        {{ pending === 'oidc' ? 'Redirection…' : 'Se connecter' }}
+      </button>
+    </div>
+
+    <section v-for="g in auth.mode === 'dev' ? groups : []" :key="g.profil" class="group">
       <h2>{{ g.title }}</h2>
       <div class="accounts">
         <button
@@ -113,6 +152,10 @@ async function login(identifiant: string) {
 
 .login-head h1 {
   margin-top: 1rem;
+}
+
+.oidc {
+  margin-top: 1.5rem;
 }
 
 .group {

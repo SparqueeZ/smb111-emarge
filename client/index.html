@@ -10,6 +10,8 @@
   </head>
   <body>
     <div id="app"></div>
+    <!-- Configuration lue au démarrage du conteneur (émetteur OIDC, client) : script externe, pas inline (CSP). -->
+    <script src="/config.js"></script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

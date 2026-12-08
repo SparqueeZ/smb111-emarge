@@ -13,7 +13,8 @@ export class ApiError extends Error {
   }
 }
 
-type TokenProvider = () => string | null
+// Peut être asynchrone : en mode oidc, le jeton est renouvelé avant l'appel s'il va expirer.
+type TokenProvider = () => string | null | Promise<string | null>
 type UnauthorizedHandler = () => void
 
 let getToken: TokenProvider = () => null
@@ -45,7 +46,7 @@ async function request<T>(
   options: { query?: Query; body?: unknown } = {},
 ): Promise<T> {
   const headers: Record<string, string> = { Accept: 'application/json' }
-  const token = getToken()
+  const token = await getToken()
   if (token) headers.Authorization = `Bearer ${token}`
   if (options.body !== undefined) headers['Content-Type'] = 'application/json'
 
@@ -77,7 +78,7 @@ async function request<T>(
 
 // Téléchargement d'un fichier protégé (PDF, CSV) : le jeton ne peut pas passer par un simple lien.
 export async function download(path: string, query?: Query): Promise<void> {
-  const token = getToken()
+  const token = await getToken()
   const res = await fetch(buildUrl(path, query), {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   })
