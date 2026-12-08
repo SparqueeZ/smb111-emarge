@@ -76,3 +76,7 @@ Commandes : `npm test` (vitest), `npm run typecheck`, `npm run db:migrate`.
 - Brancher Keycloak : `AUTH_MODE=oidc` côté API (vérification JWKS déjà en place) et client OIDC PKCE dans la SPA (`oidc-client-ts`), URL du SSO injectée au démarrage (`config.js`).
 - Contrat `server/openapi.yaml` et tests d'API en CI.
 - Images épinglées par digest, système de fichiers en lecture seule (`emptyDir` pour `/tmp` et la configuration nginx), manifests Kustomize.
+
+## Licence
+
+Code publié sous licence MIT : voir [LICENSE](LICENSE).
