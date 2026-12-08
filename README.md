@@ -31,7 +31,7 @@ npm run dev                 # http://localhost:5173, /api est relayé vers l'API
 
 Comptes de démonstration (connexion simulée, `AUTH_MODE=dev`) : `alice`, `bruno` (apprenants), `chloe`, `karim` (formateurs), `damien` (gestionnaire), `jade` (inscrite, jamais connectée).
 
-Les données de démo sont datées autour du jour courant. Pour les régénérer : bouton « Réinitialiser la démo » côté gestionnaire, ou `npm run db:seed`.
+Les données de démo sont datées autour du jour courant. Pour les régénérer : bouton « Réinitialiser la démo » côté gestionnaire (mode dev uniquement), ou `npm run db:seed`.
 
 ## Aperçu avec Docker
 
@@ -40,6 +40,24 @@ Les données de démo sont datées autour du jour courant. Pour les régénérer
 docker compose up --build                                   # http://localhost:8080
 docker compose run --rm migrate node src/db/seed/index.ts   # données de démo
 ```
+
+## Authentification
+
+| Mode | Usage | Fonctionnement |
+|---|---|---|
+| `AUTH_MODE=dev` | Développement local | Connexion simulée par `/api/dev/login`, jetons signés par `DEV_JWT_SECRET` |
+| `AUTH_MODE=oidc` | Cluster | Keycloak, flux Authorization Code + PKCE écrit dans `client/src/auth/oidc.ts` (jetons en mémoire, renouvelés avant chaque appel). L'API vérifie signature (JWKS), émetteur, audience et expiration, et répond 403 à un compte sans groupe `emarge-*` |
+
+Côté SPA, la configuration est lue au démarrage dans `/config.js`, servi par nginx à partir des variables `AUTH_MODE`, `OIDC_ISSUER` et `OIDC_CLIENT_ID` : la même image sert tous les environnements.
+
+En mode `oidc`, les profils viennent des groupes Keycloak (`emarge-apprenants`, `emarge-formateurs`, `emarge-gestionnaires`). Le seed laisse alors les `sub` vides : chaque personne est rattachée à son compte Keycloak par son identifiant à sa première connexion.
+
+## Images et déploiement
+
+- La CI (`.github/workflows/images.yml`) vérifie les types et lance les tests sur chaque pull request et sur `main`.
+- Sur un tag `vX.Y.Z`, elle publie `ghcr.io/sparqueez/smb111-emarge/api` et `.../web`, étiquetées par version et par commit, jamais `latest`. Le tag doit correspondre à la version des deux `package.json`, sinon la publication échoue.
+- Images de base épinglées par empreinte, utilisateur non root, système de fichiers en lecture seule.
+- Le déploiement est décrit dans le dépôt d'infrastructure (`ansible/18_emarge.yml`, manifests `kubernetes/emarge/`) : les images y sont désignées par version et par empreinte, les migrations passent par un Job avant les Deployments.
 
 ## Architecture du serveur
 
@@ -67,15 +85,15 @@ Commandes : `npm test` (vitest), `npm run typecheck`, `npm run db:migrate`.
 | 12.9 Liste en direct | Rafraîchissement toutes les 4 s, API sans état. |
 | 12.13 Empreintes | Signature : SHA-256 de `séance \| utilisateur \| horodatage ISO \| SHA-256 du PNG`. Feuille : SHA-256 du contenu canonique (JSON trié). |
 | D6 Routage | Hôte unique : `/api` vers l'API, `/` vers la SPA (pas de CORS). |
-| D7 Signature | PNG rogné, 600 px de large au plus, 150 Ko au plus. |
+| D7 Signature | PNG rogné, 600 px de large au plus, 150 Ko au plus. Le PNG est entièrement contrôlé à la réception (blocs, CRC, décompression) ; à l'export, une image illisible est remplacée par une mention au lieu de bloquer la feuille. |
 | RG10 | Déclencheurs SQL interdisant `DELETE` sur `emargement` et `correction`. |
 | Fuseau | `APP_TIMEZONE` écrit dans le SQL (`AT TIME ZONE`), indépendant du paramètre de session (compatible PgBouncer). |
 
 ## Reste à faire
 
-- Brancher Keycloak : `AUTH_MODE=oidc` côté API (vérification JWKS déjà en place) et client OIDC PKCE dans la SPA (`oidc-client-ts`), URL du SSO injectée au démarrage (`config.js`).
-- Contrat `server/openapi.yaml` et tests d'API en CI.
-- Images épinglées par digest, système de fichiers en lecture seule (`emptyDir` pour `/tmp` et la configuration nginx), manifests Kustomize.
+- Contrat `server/openapi.yaml`.
+- Politique de sécurité du contenu (CSP), à tester avec le flux OIDC de la SPA.
+- Réinitialisation de la démo en mode `oidc` depuis l'interface : aujourd'hui, elle passe par le playbook `20_emarge_demo.yml` du dépôt d'infrastructure.
 
 ## Licence
 
